@@ -100,6 +100,9 @@ h1 { font-family: var(--display); font-weight: 800; font-size: clamp(40px, 11vw,
 @keyframes bounce { 30% { transform: translateY(-8px) rotate(-6deg); } 60% { transform: translateY(0) rotate(4deg); } }
 #boardWrap { flex: 1; min-height: 0; margin: 0 12px; position: relative; border-radius: 26px; background: var(--felt); box-shadow: inset 0 0 0 4px var(--felt-line), 0 8px 0 rgba(0,0,0,0.35); overflow: hidden; transition: background .4s; }
 body, .icon-btn, .tool, .moves, .lv, .chip { transition: background-color .4s; }
+#boardWrap.punch { animation: punch .42s cubic-bezier(.2,1.8,.4,1); }
+@keyframes punch { 30% { transform: scale(1.035); } }
+@media (prefers-reduced-motion: reduce) { #boardWrap.punch { animation: none; } }
 #board { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
 .tool { display: flex; flex-direction: column; align-items: center; gap: 2px; border: 0; background: var(--forest-2); border-radius: 16px; padding: 8px 0 6px; width: 84px; font-weight: 800; font-size: 13px; box-shadow: 0 3px 0 rgba(0,0,0,0.3); position: relative; }
 .tool svg { width: 26px; height: 26px; }
@@ -822,6 +825,33 @@ const chime = () => { tone(784, 0, 0.25, 'sine', 0.12); tone(1046, 0.07, 0.3, 's
 const fanfare = () => [523, 659, 784, 1046].forEach((f, i) => tone(f, i * 0.09, 0.5, 'triangle', 0.15));
 const clank = () => { tone(196, 0, 0.12, 'square', 0.05); tone(147, 0.03, 0.2, 'triangle', 0.1); };
 const boing = () => { tone(260, 0, 0.18, 'sine', 0.1); tone(200, 0.06, 0.22, 'sine', 0.08); };
+// A short burst of filtered noise: the snap of rope, the tap of a wooden pin. Skipped while recording clips.
+function noiseHit(when, dur, freq, q, vol) {
+  if (window.__kwCapture) return;
+  const a = audio(); if (!a) return;
+  const t = a.currentTime + when, len = Math.max(1, Math.floor(a.sampleRate * dur)), b = a.createBuffer(1, len, a.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+  const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+  s.buffer = b; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.value = vol;
+  s.connect(f).connect(g).connect(a.destination); s.start(t);
+}
+// a knot popping free: a rope snap and a bright note that climbs with every knot freed in the same drag
+function knotPopSound(combo) {
+  const f = 523 * Math.pow(2, Math.min(combo, 12) * 2 / 12);
+  noiseHit(0, 0.05, 2400, 1.2, 0.5);
+  tone(f, 0, 0.16, 'sine', 0.13); tone(f * 1.5, 0.035, 0.22, 'triangle', 0.07);
+}
+const pinTap = () => { noiseHit(0, 0.03, 1300, 3, 0.35); tone(660, 0, 0.06, 'triangle', 0.05); };
+const snag = () => { noiseHit(0, 0.04, 500, 2, 0.25); };
+// Vibration. The app uses the phone's haptic engine; browsers that can vibrate get a short buzz.
+function buzz(kind) {
+  if (save.haptics === false || window.__kwCapture) return;
+  try {
+    const H = window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform() && Capacitor.Plugins.Haptics;
+    if (H) (kind === 'win' ? H.notification({ type: 'SUCCESS' }) : kind === 'warn' ? H.notification({ type: 'WARNING' }) : H.impact({ style: kind === 'pop' ? 'MEDIUM' : kind === 'thud' ? 'HEAVY' : 'LIGHT' })).catch(() => {});
+    else if (navigator.vibrate) navigator.vibrate({ tick: 8, pop: 18, thud: 40, win: [20, 70, 35], warn: [25, 40, 25] }[kind] || 10);
+  } catch (e) {}
+}
 
 /* ---------- soundtrack ---------- */
 // One gentle loop per world. A song is 16 bars over a 4-chord progression: pad and bass first, then an
@@ -932,10 +962,11 @@ function shade(hex, f) {
   r = Math.round((t - r) * p + r); g = Math.round((t - g) * p + g); b = Math.round((t - b) * p + b);
   return `rgb(${r},${g},${b})`;
 }
-function drawRope(c, a, b, idx, w, skin, state, time) {
+function drawRope(c, a, b, idx, w, skin, state, time, ctl) {
   c.lineCap = 'round';
-  const line = (col, lw, dash, off) => { c.strokeStyle = col; c.lineWidth = lw; c.setLineDash(dash || []); c.lineDashOffset = off || 0; c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke(); };
-  if (state === 'cross') line('rgba(228,86,110,0.32)', w + 10);
+  const line = (col, lw, dash, off) => { c.strokeStyle = col; c.lineWidth = lw; c.setLineDash(dash || []); c.lineDashOffset = off || 0; c.beginPath(); c.moveTo(a.x, a.y); if (ctl) c.quadraticCurveTo(ctl.x, ctl.y, b.x, b.y); else c.lineTo(b.x, b.y); c.stroke(); };
+  if (state === 'cross') line(`rgba(228,86,110,${0.3 + 0.14 * Math.sin(time * 5 + idx)})`, w + 11);
+  if (state === 'flash') line('rgba(255,255,255,0.85)', w + 12);
   if (state === 'glow') line(`rgba(245,184,61,${0.35 + 0.25 * Math.sin(time * 6)})`, w + 12);
   if (skin === 'licorice') { line('#4a0c16', w + 3); line('#d8283f', w); line('#8f1426', w * 0.5, [w * 0.7, w * 0.9]); }
   else if (skin === 'chain') { line('#3d424e', w + 2); line('#c9ced8', w - 1, [w * 1.1, w * 0.5]); line('#7d8595', w * 0.35, [w * 0.5, w * 1.1], w * 0.8); }
@@ -991,15 +1022,15 @@ function startPuzzle(kind, idx) {
   const def = kind === 'daily' ? dailyDef() : levelDef(idx);
   if (!def) { toast('This level could not be built. Try another.'); return; }
   const w = kind === 'daily' ? dailyTwist().w : worldOf(idx);
-  G = { kind, idx, w, def, P: def.start.map(p => ({ ...p })), E: def.E, inc: incidence(def.n, def.E), moves: 0, undo: [], solved: false, hint: null, drag: -1, lastTap: 0, solvedAt: 0, theta: 0, spin: def.spin || 0, shake: null, ptr: null, strain: false };
-  G.cross = crossings(G.P, G.E).length; G.startCross = G.cross;
+  G = { kind, idx, w, def, P: def.start.map(p => ({ ...p })), E: def.E, inc: incidence(def.n, def.E), moves: 0, undo: [], solved: false, hint: null, drag: -1, lastTap: 0, solvedAt: 0, theta: 0, spin: def.spin || 0, shake: null, ptr: null, strain: false, flash: {}, wob: [], combo: 0, knots: null };
+  G.cross = crossings(G.P, G.E).length; G.startCross = G.cross; G.knots = knotMap();
   $('#gName').textContent = kind === 'daily' ? `Daily #${dailyNo()}` : `${WORLDS[w].name} ${localOf(idx)}`;
   $('#gPar').textContent = `par ${def.par}`; hideCast();
   applyTheme(w); music.want(w);
   setWizard(false);
   updateHud();
   const intro = kind === 'level' ? localOf(idx) <= 2 && WORLDS[w].intro : `${dailyTwist().name}: ${dailyTwist().sub.toLowerCase()}`;
-  if (intro) { say(intro, 3200); if (localOf(idx) === 1) toast(intro); } else if (def.pic) say('A picture is hiding in this knot', 3200); else say(`Untie ${G.cross} knot${G.cross === 1 ? '' : 's'}`);
+  if (intro) { say(intro, 3200); if (localOf(idx) === 1) toast(intro); } else if (def.pic) say('A picture is hiding inside', 3200); else say(`Untie ${G.cross} knot${G.cross === 1 ? '' : 's'}`);
   // first ever level: a free walkthrough. The glowing pin, its ring and a sliding finger show each move.
   G.tut = kind === 'level' && idx === 1 && !save.tutDone && !save.stars[1];
   if (G.tut) { toast('Red dots are knots. Drag the glowing pin into its ring.'); guide(); }
@@ -1039,7 +1070,8 @@ cv.addEventListener('pointerdown', e => {
     if (now - G.lastTap < 320) { undo(); G.lastTap = 0; } else G.lastTap = now;
     return;
   }
-  if (G.def.locked && G.def.locked[i]) { G.shake = { i, t: performance.now() }; clank(); say('That pin is locked', true); return; }
+  if (G.def.locked && G.def.locked[i]) { G.shake = { i, t: performance.now() }; clank(); buzz('warn'); say('That pin is locked', true); return; }
+  pinTap(); buzz('tick'); G.combo = 0;
   G.drag = i; G.from = group(G.def, i).map(g => [g, { ...G.P[g] }]); G.ptr = { x, y }; G.strain = false; cv.setPointerCapture(e.pointerId);
 });
 function dragTo(pt) {
@@ -1054,18 +1086,52 @@ function dragTo(pt) {
   const mv = tryMove(G.def, G.P, G.drag, q); if (!mv) return;
   // a stretchy rope at full stretch holds the pin back
   const strain = dist(mv[0][1], q) > 0.03;
-  if (strain && !G.strain) boing();
+  if (strain && !G.strain) { boing(); buzz('tick'); }
   G.strain = strain;
   mv.forEach(([g, p]) => G.P[g] = p);
+  liveKnots();
 }
+// Knots freed or tied while a pin moves: each freed knot pops where it was, the moment it comes free.
+function knotMap() { const m = new Map(); crossings(G.P, G.E).forEach(([i, j]) => { const a = G.E[i], b = G.E[j]; m.set(i + ',' + j, interPt(G.P[a[0]], G.P[a[1]], G.P[b[0]], G.P[b[1]])); }); return m; }
+function liveKnots() {
+  const now = knotMap(), was = G.knots || now; let freed = 0;
+  was.forEach((pt, key) => { if (now.has(key)) return; freed++; G.combo = (G.combo || 0) + 1; knotPop(pt, key, G.combo); });
+  let tied = 0; now.forEach((pt, key) => { if (!was.has(key)) tied++; });
+  if (tied && !freed) snag();
+  G.knots = now;
+}
+function knotPop(pt, key, combo) {
+  G.lastPop = pt;
+  const q = toPx(pt), [i, j] = key.split(',').map(Number), t = performance.now();
+  [i, j].forEach(ei => { G.flash[ei] = t; kick(ei, (combo % 2 ? 1 : -1) * 220); });
+  knotPopSound(combo); buzz(combo >= 3 ? 'thud' : 'pop');
+  particles.push({ x: q.x, y: q.y, vx: 0, vy: 0, life: 1, ring: true, rmax: 46 + combo * 6, col: '#ffffff' });
+  for (let k = 0; k < 9 + Math.min(combo, 6) * 2; k++) { const a = Math.random() * 7, v = 90 + Math.random() * 220; particles.push({ x: q.x, y: q.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, life: 0.7 + Math.random() * 0.3, star: k % 3 ? 0 : 3 + Math.random() * 3, col: k % 2 ? ROPES[i % ROPES.length] : k % 3 ? ROPES[j % ROPES.length] : '#f5b83d' }); }
+  if (combo >= 2) { particles = particles.filter(p => !p.text); particles.push({ x: q.x, y: q.y - 18, vx: 0, vy: -70, life: 1.1, text: `×${combo}${combo >= 4 ? '!' : ''}`, col: combo >= 4 ? '#ff8a5c' : '#f5b83d' }); }
+}
+// ropes wobble like real rope: each rope's middle trails its ends on a spring, and freed ropes get a twang
+function kick(ei, v) { const s = G.wob[ei]; if (!s) return; const a = G.P[G.E[ei][0]], b = G.P[G.E[ei][1]], dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1; s.vx += -dy / L * v; s.vy += dx / L * v; }
+function ropeBend(P, dt) {
+  return G.E.map((e, ei) => {
+    const a = P[e[0]], b = P[e[1]], m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    let s = G.wob[ei]; if (!s) s = G.wob[ei] = { x: m.x, y: m.y, vx: 0, vy: 0 };
+    if (s.x == null || reduceMotion) { s.x = m.x; s.y = m.y; }
+    s.vx += ((m.x - s.x) * 260 - s.vx * 9) * dt; s.vy += ((m.y - s.y) * 260 - s.vy * 9) * dt;
+    s.x += s.vx * dt; s.y += s.vy * dt;
+    let ox = s.x - m.x, oy = s.y - m.y; const d = Math.hypot(ox, oy), cap = Math.min(16, dist(a, b) * 0.12);
+    if (d > cap) { ox *= cap / d; oy *= cap / d; s.x = m.x + ox; s.y = m.y + oy; }
+    return d < 0.3 ? null : { x: m.x + ox * 2, y: m.y + oy * 2 };
+  });
+}
+const reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 cv.addEventListener('pointermove', e => { if (!G || G.drag < 0) return; G.ptr = local(e); dragTo(G.ptr); });
 const endDrag = () => {
   if (!G || G.drag < 0) return;
   const i = G.drag; G.drag = -1; G.strain = false;
-  if (dist(G.P[i], G.from[0][1]) < 0.01) { G.from.forEach(([g, p]) => G.P[g] = p); return; }
+  if (dist(G.P[i], G.from[0][1]) < 0.01) { G.from.forEach(([g, p]) => G.P[g] = p); G.knots = knotMap(); return; }
   G.undo.push(G.from); G.moves++; G.hint = null;
   const L = G.inc[i].reduce((s, ei) => s + dist(G.P[G.E[ei][0]], G.P[G.E[ei][1]]), 0) / Math.max(1, G.inc[i].length);
-  pluck(L); afterChange(true);
+  pluck(L); buzz('tick'); afterChange(true);
 };
 cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
 
@@ -1073,13 +1139,14 @@ function afterChange(byPlayer) {
   const before = G.cross; G.cross = crossings(G.P, G.E).length;
   if (G.cross === 0) return win();
   if (G.tut) { if (byPlayer && G.cross < before) chime(); updateHud(); guide(); return; }
-  if (byPlayer && G.cross < before) { chime(); say(['Nice twist!', 'Loosening up', 'Ooh, tidy', 'Knot gone!'][G.moves % 4], true); }
+  if (byPlayer && G.cross < before) { if (!G.combo) chime(); say(G.combo >= 3 ? `${G.combo} knots in one go!` : ['Nice twist!', 'Loosening up', 'Ooh, tidy', 'Knot gone!'][G.moves % 4], true); }
   else say(knotsLeft());
+  G.knots = knotMap();
   updateHud();
 }
 function undo() {
   if (!G || G.solved || !G.undo.length) return;
-  G.undo.pop().forEach(([g, p]) => G.P[g] = p); G.moves = Math.max(0, G.moves - 1); G.hint = null;
+  G.undo.pop().forEach(([g, p]) => G.P[g] = p); G.moves = Math.max(0, G.moves - 1); G.hint = null; G.combo = 0;
   tone(330, 0, 0.15, 'sine', 0.1); afterChange(false);
 }
 function restart() { if (!G || G.solved) return; startPuzzle(G.kind, G.idx); }
@@ -1105,6 +1172,11 @@ $('#gBack').onclick = () => { toMenu(); };
 /* ---------- win ---------- */
 function win() {
   G.solved = true; G.solvedAt = performance.now(); G.hint = null; updateHud();
+  // the last knot: a shockwave from where it was, a punch of the board and a heavy buzz
+  const lastPt = G.lastPop || { x: 0.5, y: 0.5 }, lq = toPx(lastPt);
+  particles.push({ x: lq.x, y: lq.y, vx: 0, vy: 0, life: 1, ring: true, col: '#f5b83d' });
+  const bw = $('#boardWrap'); bw.classList.remove('punch'); void bw.offsetWidth; bw.classList.add('punch');
+  buzz('thud'); setTimeout(() => buzz('win'), 700);
   if (G.tut) { G.tut = false; save.tutDone = true; persist(); }
   say('Spellbound!'); setWizard(true);
   const par = G.def.par, m = G.moves;
@@ -1286,7 +1358,9 @@ function draw(time, dt) {
     c.globalAlpha = 1;
   }
   const glow = G.solved;
-  const w = clamp(pinR * 0.55, 6, 10);
+  const w = clamp(pinR * 0.55, 6, 10), bend = ropeBend(P, dt), tnow = performance.now();
+  const st = i => glow ? 'glow' : tnow - (G.flash[i] || -1e9) < 140 ? 'flash' : bad.has(i) ? 'cross' : '';
+  const calm = !glow && cr.length > 0;   // while knots remain, untangled ropes step back so the tangled ones stand out
   // tied pins: a silver thread (not a rope, it never counts as a crossing)
   const pairs = def.link ? def.link.map((j, i) => [i, j]).filter(([i, j]) => j > i) : [];
   pairs.forEach(([i, j], k) => {
@@ -1295,17 +1369,19 @@ function draw(time, dt) {
   });
   G.E.forEach((e, i) => {
     const L = def.maxLen && def.maxLen[i];
-    if (!L) return drawRope(c, P[e[0]], P[e[1]], i, w, save.skin, glow ? 'glow' : bad.has(i) ? 'cross' : '', time);
+    if (calm && !bad.has(i)) c.globalAlpha = 0.72;
+    if (!L) { drawRope(c, P[e[0]], P[e[1]], i, w, save.skin, st(i), time, bend[i]); c.globalAlpha = 1; return; }
     // stretchy rope: thins as it stretches, bright stripes, warm glow at full stretch
     const k = clamp(dist(G.P[e[0]], G.P[e[1]]) / L, 0, 1), ww = w * (1.15 - 0.45 * k), a = P[e[0]], b = P[e[1]];
     if (k > 0.94 && !glow) { c.strokeStyle = `rgba(245,140,40,${0.3 + 0.2 * Math.sin(time * 10)})`; c.lineWidth = ww + 12; c.lineCap = 'round'; c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke(); }
-    drawRope(c, a, b, i, ww, save.skin, glow ? 'glow' : bad.has(i) ? 'cross' : '', time);
+    drawRope(c, a, b, i, ww, save.skin, st(i), time); c.globalAlpha = 1;
     c.strokeStyle = '#fffaf0'; c.lineWidth = ww + 1; c.setLineDash([4, 5 + 9 * k]); c.lineCap = 'butt'; c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke(); c.setLineDash([]); c.lineCap = 'round';
   });
   // knots at crossing points
   cr.forEach(([i, j]) => {
     const a = G.E[i], b = G.E[j], q = interPt(P[a[0]], P[a[1]], P[b[0]], P[b[1]]);
-    const r = w * 0.85 + Math.sin(time * 5 + i) * 0.8;
+    const r = w * 1.02 + Math.sin(time * 5 + i) * 0.9;
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(q.x, q.y, r + 2, 0, 7); c.fill();
     c.fillStyle = '#e4566e'; c.beginPath(); c.arc(q.x, q.y, r, 0, 7); c.fill();
     c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath(); c.moveTo(q.x - r * 0.45, q.y - r * 0.45); c.lineTo(q.x + r * 0.45, q.y + r * 0.45); c.moveTo(q.x + r * 0.45, q.y - r * 0.45); c.lineTo(q.x - r * 0.45, q.y + r * 0.45); c.stroke();
   });
@@ -1348,10 +1424,11 @@ function draw(time, dt) {
   drawParticles(c, dt);
 }
 function drawParticles(c, dt) {
-  particles = particles.filter(p => (p.life -= dt * 0.9) > 0);
+  particles = particles.filter(p => (p.life -= dt * (p.rmax ? 2.4 : 0.9)) > 0);
   particles.forEach(p => {
     c.globalAlpha = clamp(p.life, 0, 1);
-    if (p.ring) { const r = (1 - p.life) * Math.max(W, H) * 0.9; c.strokeStyle = p.col; c.lineWidth = 10 * p.life; c.beginPath(); c.arc(p.x, p.y, r, 0, 7); c.stroke(); return; }
+    if (p.text) { p.y += p.vy * dt; c.font = `800 ${22 + (1 - p.life) * 8}px Sniglet, sans-serif`; c.textAlign = 'center'; c.lineWidth = 5; c.strokeStyle = 'rgba(40,20,0,0.55)'; c.strokeText(p.text, p.x, p.y); c.fillStyle = p.col; c.fillText(p.text, p.x, p.y); return; }
+    if (p.ring) { const r = (1 - p.life) * (p.rmax || Math.max(W, H) * 0.9); c.strokeStyle = p.col; c.lineWidth = 10 * p.life; c.beginPath(); c.arc(p.x, p.y, r, 0, 7); c.stroke(); return; }
     p.vy += (p.star ? 420 : 600) * dt; p.x += p.vx * dt; p.y += p.vy * dt; c.fillStyle = p.col; c.save(); c.translate(p.x, p.y); c.rotate(p.life * 8);
     if (p.star) { c.beginPath(); for (let k = 0; k < 10; k++) { const a = k * Math.PI / 5, rr = k % 2 ? p.star * 0.45 : p.star; c.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); } c.fill(); } else c.fillRect(-3, -3, 6, 6);
     c.restore();
@@ -1590,6 +1667,7 @@ function renderSettings() {
   $('#setItems').innerHTML =
     row('sound', 'Sound', 'Clicks, chimes and the spell', save.sound ? 'On' : 'Off', save.sound ? 'eq' : '') +
     row('music', 'Music', 'A tune for every world', save.music ? 'On' : 'Off', save.music ? 'eq' : '') +
+    row('haptics', 'Vibration', 'A buzz when a knot pops free', save.haptics !== false ? 'On' : 'Off', save.haptics !== false ? 'eq' : '') +
     (RATE_URL ? row('rate', 'Rate Knot Wizard', `Tell us how we did on ${PLATFORM === 'ios' ? 'the App Store' : 'Google Play'}`, 'Rate ★') : '') +
     row('share', 'Share Knot Wizard', 'Send the game to a friend', 'Share') +
     (money.adMob ? row('ads', 'Ad privacy choices', 'Change how ads use your data', 'Open', 'ad') : '') +
@@ -1601,6 +1679,7 @@ function renderSettings() {
 $('#setItems').addEventListener('click', e => {
   const b = e.target.closest('[data-set]'); if (!b) return; const id = b.dataset.set;
   if (id === 'sound' || id === 'music') { save[id] = !save[id]; persist(); music.want(menuWorld); renderSettings(); }
+  else if (id === 'haptics') { save.haptics = save.haptics === false; persist(); renderSettings(); buzz('pop'); }
   else if (id === 'share') shareText('Untangle the wizard\'s ropes with me in Knot Wizard, a free rope puzzle game 🧙 ' + GAME_URL);
   else if (id === 'ads') money.adMob.showPrivacyOptionsForm().catch(() => {});
   else openLink(LINKS[id]);
