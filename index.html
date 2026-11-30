@@ -1030,7 +1030,7 @@ function startPuzzle(kind, idx) {
   setWizard(false);
   updateHud();
   const intro = kind === 'level' ? localOf(idx) <= 2 && WORLDS[w].intro : `${dailyTwist().name}: ${dailyTwist().sub.toLowerCase()}`;
-  if (intro) { say(intro, 3200); if (localOf(idx) === 1) toast(intro); } else if (def.pic) say('A picture is hiding inside', 3200); else say(`Untie ${G.cross} knot${G.cross === 1 ? '' : 's'}`);
+  if (intro) { say(intro, 3200); if (localOf(idx) === 1) toast(intro); } else if (def.pic) say('Hidden picture!', 3200); else say(`Untie ${G.cross} knot${G.cross === 1 ? '' : 's'}`);
   // first ever level: a free walkthrough. The glowing pin, its ring and a sliding finger show each move.
   G.tut = kind === 'level' && idx === 1 && !save.tutDone && !save.stars[1];
   if (G.tut) { toast('Red dots are knots. Drag the glowing pin into its ring.'); guide(); }
@@ -1071,7 +1071,7 @@ cv.addEventListener('pointerdown', e => {
     return;
   }
   if (G.def.locked && G.def.locked[i]) { G.shake = { i, t: performance.now() }; clank(); buzz('warn'); say('That pin is locked', true); return; }
-  pinTap(); buzz('tick'); G.combo = 0;
+  pinTap(); buzz('tick'); G.combo = 0; G.held = new Set((G.knots || knotMap()).keys()); G.popped = new Set();
   G.drag = i; G.from = group(G.def, i).map(g => [g, { ...G.P[g] }]); G.ptr = { x, y }; G.strain = false; cv.setPointerCapture(e.pointerId);
 });
 function dragTo(pt) {
@@ -1095,7 +1095,8 @@ function dragTo(pt) {
 function knotMap() { const m = new Map(); crossings(G.P, G.E).forEach(([i, j]) => { const a = G.E[i], b = G.E[j]; m.set(i + ',' + j, interPt(G.P[a[0]], G.P[a[1]], G.P[b[0]], G.P[b[1]])); }); return m; }
 function liveKnots() {
   const now = knotMap(), was = G.knots || now; let freed = 0;
-  was.forEach((pt, key) => { if (now.has(key)) return; freed++; G.combo = (G.combo || 0) + 1; knotPop(pt, key, G.combo); });
+  // only knots that were there when the pin was picked up pop, and each one only once per drag
+  was.forEach((pt, key) => { if (now.has(key) || !G.held || !G.held.has(key) || G.popped.has(key)) return; G.popped.add(key); freed++; G.combo = (G.combo || 0) + 1; knotPop(pt, key, G.combo); });
   let tied = 0; now.forEach((pt, key) => { if (!was.has(key)) tied++; });
   if (tied && !freed) snag();
   G.knots = now;
