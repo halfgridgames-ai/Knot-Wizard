@@ -1169,7 +1169,8 @@ const RULES = [
 function ruleCard(g) {
   const fresh = RULES.filter(r => r.has(g.def) && !(save.rules || []).includes(r.id));
   const boss = g.kind === 'level' && g.def.boss;
-  const chapter = g.kind === 'level' && (localOf(g.idx) === 1 || g.idx === LAST + 1) && !(save.story || []).includes(g.w) ? STORY[g.w] : null;
+  const firstEver = g.idx === 1 && !save.tutDone;   // the guided first level starts straight away; the story waits for level 2
+  const chapter = g.kind === 'level' && !firstEver && (localOf(g.idx) === 1 || g.idx === 2 || g.idx === LAST + 1) && !(save.story || []).includes(g.w) ? STORY[g.w] : null;
   if (chapter) { save.story = (save.story || []).concat(g.w); persist(); }
   if (!fresh.length && !boss && !chapter) return;
   if (fresh.length) { save.rules = (save.rules || []).concat(fresh.map(r => r.id)); persist(); }
