@@ -123,6 +123,17 @@ body, .icon-btn, .tool, .moves, .lv, .chip { transition: background-color .4s; }
 .tool:disabled { opacity: 0.4; cursor: default; }
 .tool .badge { position: absolute; top: -6px; right: -4px; background: var(--honey); color: #3a2400; border-radius: 99px; font-size: 12px; padding: 1px 7px; font-weight: 900; }
 .tool.hint { background: var(--plum); box-shadow: 0 3px 0 var(--plum-deep); }
+.bottom { gap: 8px; } .bottom .tool { width: 76px; }
+.tool .badge.cost { background: #d7f1fb; color: #1c5468; display: inline-flex; align-items: center; gap: 1px; }
+.tool .badge.cost svg { width: 11px; height: 11px; }
+.tool.spell { background: #2f7f9c; box-shadow: 0 3px 0 #1c5468; }
+.freeze { position: absolute; top: 10px; right: 10px; z-index: 1; display: flex; align-items: center; gap: 6px; border: 0; border-radius: 99px; padding: 7px 12px; background: #2f7f9c; color: #fff; font-weight: 800; font-size: 14px; box-shadow: 0 3px 0 #1c5468; }
+.freeze svg { width: 16px; height: 16px; } .freeze small { opacity: .8; font-size: 12px; }
+.buy.wide { align-self: center; padding: 10px 18px; font-size: 15px; }
+.offer { background: linear-gradient(150deg, var(--plum), var(--plum-deep)); border-radius: 16px; padding: 12px 14px; display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; }
+.offer b { font-family: var(--display); font-size: 18px; color: var(--honey); grid-column: 1; }
+.offer span { font-size: 13px; font-weight: 700; color: #e6defc; grid-column: 1; }
+.offer .go { grid-column: 2; grid-row: 1 / 3; font-size: 16px; padding: 9px 16px; }
 
 /* ---------- overlays ---------- */
 .overlay { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(10, 24, 18, 0.62); }
@@ -193,7 +204,7 @@ body, .icon-btn, .tool, .moves, .lv, .chip { transition: background-color .4s; }
 .toast { position: fixed; left: 50%; bottom: calc(110px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--plum-deep); color: #fff; font-weight: 800; padding: 9px 16px; border-radius: 12px; z-index: 30; max-width: calc(100% - 32px); text-align: center; }
 #rotate { display: none; position: fixed; inset: 0; z-index: 100; background: var(--forest); flex-direction: column; align-items: center; justify-content: center; gap: 12px; font-family: var(--display); font-size: 24px; text-align: center; padding: 16px; }
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 540px) { #rotate { display: flex; } }
-@media (max-width: 370px) { .tool { width: 74px; } .moves { min-width: 50px; } #wiz { display: none; } }
+@media (max-width: 370px) { .tool, .bottom .tool { width: 68px; } .moves { min-width: 50px; } #wiz { display: none; } }
 @media (prefers-reduced-motion: reduce) { .stars svg.on, #wiz.bounce { animation: none; } .go:active { transform: none; } }
 </style>
 <!-- hg-splash -->
@@ -295,6 +306,7 @@ HGSplash.show();
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
     <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 2.5l2.9 6 6.6.8-4.9 4.5 1.3 6.5L12 17l-5.9 3.3 1.3-6.5L2.5 9.3l6.6-.8z" fill="currentColor" stroke="rgba(0,0,0,.25)" stroke-width="1.2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z" fill="currentColor"/><path d="M19 2l.8 2.2L22 5l-2.2.8L19 8l-.8-2.2L16 5l2.2-.8z" fill="currentColor"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="3" fill="currentColor"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2.6"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L4 12l5 5M5 12h9a5 5 0 0 1 0 10h-2" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" transform="translate(0,-3)"/></symbol>
@@ -354,10 +366,12 @@ HGSplash.show();
       <img id="wiz" data-pose="peek" alt="">
     </header>
     <div id="boardWrap"><canvas id="board" aria-label="Puzzle board: drag the wooden pins"></canvas>
+      <button class="freeze" id="gFreeze" hidden><svg><use href="#i-spark"/></svg>Freeze spin <small>1 hint</small></button>
       <div id="cast" hidden><div class="word" aria-hidden="true"></div><div class="reveal"></div><div class="bigwiz" aria-hidden="true"><img class="p-idle" data-pose="idle" alt=""><img class="p-cast" data-pose="cast" alt=""><img class="p-cheer" data-pose="cheer" alt=""></div></div></div>
     <footer class="bar bottom">
       <button class="tool" id="gUndo"><svg><use href="#i-undo"/></svg>Undo</button>
       <button class="tool" id="gReset"><svg><use href="#i-reset"/></svg>Restart</button>
+      <button class="tool spell" id="gUnknot"><svg><use href="#i-spark"/></svg>Unknot<span class="badge cost" id="gUnknotN"><svg><use href="#i-wand"/></svg>2</span></button>
       <button class="tool hint" id="gHint"><svg><use href="#i-wand"/></svg>Hint<span class="badge" id="gHintN">3</span></button>
     </footer>
   </section>
@@ -372,6 +386,8 @@ HGSplash.show();
     <div class="stat"><span><small>Moves</small><b id="wMoves">0</b></span><span><small>Par</small><b id="wPar">0</b></span><span><small>Best</small><b id="wBest">0</b></span></div>
     <p id="wSub"></p>
     <p class="reward" id="wReward" hidden></p>
+    <button class="buy ad wide" id="wAd" hidden></button>
+    <div class="offer" id="wOffer" hidden><b>Wizard's starter pack</b><span>No more ads between levels, plus 25 hints. One time only.</span><button class="go" id="wOfferBuy">Get it</button></div>
     <div class="rate" id="wRate" hidden><span>Enjoying Knot Wizard? A quick rating helps other puzzlers find it.</span><div class="row"><button class="buy" id="wRateYes">Rate it ★</button><button class="ghost" id="wRateNo">Not now</button></div></div>
     <div class="row"><button class="go" id="wNext">Next level</button><button class="go" id="wShare" hidden>Share</button><button class="ghost" id="wRetry">Replay</button><button class="ghost" id="wMenu">Levels</button></div>
   </div>
@@ -1168,6 +1184,8 @@ function updateHud() {
   $('#gReset').disabled = G.solved;
   $('#gHint').disabled = G.solved;
   $('#gHintN').textContent = save.hints > 0 ? save.hints : 'AD';
+  $('#gUnknot').disabled = G.solved; $('#gUnknotN').innerHTML = save.hints >= 2 ? '<svg><use href="#i-wand"/></svg>2' : 'AD';
+  $('#gFreeze').hidden = !G.spin || G.solved;
 }
 function say(text, temp) {
   $('#gSay').textContent = text; clearTimeout(sayTimer);
@@ -1187,7 +1205,7 @@ function pinAt(x, y) {
 }
 function local(e) { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
 cv.addEventListener('pointerdown', e => {
-  if (!G || G.solved) return; audio();
+  if (!G || G.solved || G.anim) return; audio();
   const { x, y } = local(e), i = pinAt(x, y);
   if (i < 0) {
     const now = performance.now();
@@ -1288,7 +1306,7 @@ function worldRules() {
   });
 }
 function undo() {
-  if (!G || G.solved || !G.undo.length) return;
+  if (!G || G.solved || G.anim || !G.undo.length) return;
   G.undo.pop().forEach(([g, p]) => G.P[g] = p); G.moves = Math.max(0, G.moves - 1); G.hint = null; G.combo = 0;
   tone(330, 0, 0.15, 'sine', 0.1); afterChange(false);
 }
@@ -1309,6 +1327,35 @@ function hint() {
   if (save.hints > 0) { save.hints--; persist(); updateHud(); use(); }
   else money.rewarded('Watch to earn a hint').then(ok => { if (ok && G && !G.solved) use(); });
 }
+// Unknot (2 hints): the wizard makes the best move for you, pins gliding into place and knots popping as they go.
+// Freeze (1 hint): stops a spinning board for the rest of the level. With no hints left, a short ad pays instead.
+function spell(cost, title, cast) {
+  if (!G || G.solved || G.anim) return;
+  if (save.hints >= cost) { if (cast()) { save.hints -= cost; persist(); updateHud(); track('spell', { name: title }); } }
+  else money.rewarded(`Watch to cast ${title}`).then(ok => { if (ok && G && !G.solved) cast(); });
+}
+function unknot() {
+  spell(2, 'Unknot', () => {
+    const m = bestMove(G.def, G.P, G.E, G.inc), mv = m && tryMove(G.def, G.P, m.k, m);
+    if (!mv) { say('No single move helps here. Try a hint', true); return false; }
+    G.held = new Set(knotMap().keys()); G.popped = new Set(); G.combo = 0; G.hint = null;
+    G.undo.push(mv.map(([g]) => [g, { ...G.P[g] }])); G.moves++;
+    G.anim = { from: mv.map(([g]) => [g, { ...G.P[g] }]), to: mv, t0: performance.now() };
+    [784, 988, 1175, 1568].forEach((f, i) => tone(f, i * 0.05, 0.25, 'sine', 0.07)); buzz('tick');
+    const q = toPx(G.P[m.k]); for (let k = 0; k < 16; k++) { const a = Math.random() * 7, v = 60 + Math.random() * 160; particles.push({ x: q.x, y: q.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.8, star: 3 + Math.random() * 3, col: k % 2 ? '#7fd6f5' : '#ffffff' }); }
+    return true;
+  });
+}
+function stepAnim(now) {
+  const A = G.anim, k = clamp((now - A.t0) / 480, 0, 1), e = k * k * (3 - 2 * k);
+  A.from.forEach(([g, p], j) => { const q = A.to[j][1]; G.P[g] = { x: p.x + (q.x - p.x) * e, y: p.y + (q.y - p.y) * e }; });
+  liveKnots();
+  if (k >= 1) { G.anim = null; afterChange(true); }
+}
+function freeze() {
+  spell(1, 'Freeze', () => { G.spin = 0; $('#gFreeze').hidden = true; [1568, 1318, 1046].forEach((f, i) => tone(f, i * 0.06, 0.3, 'sine', 0.07)); buzz('pop'); say('Frozen still!', true); return true; });
+}
+$('#gUnknot').onclick = unknot; $('#gFreeze').onclick = freeze;
 $('#gUndo').onclick = undo; $('#gReset').onclick = restart; $('#gHint').onclick = hint;
 $('#gBack').onclick = () => { toMenu(); };
 
@@ -1344,7 +1391,7 @@ function win() {
     if (D.last !== k) {
       D.streak = D.last === yesterdayKey() ? D.streak + 1 : 1; D.last = k; D.best = Math.max(D.best || 0, D.streak);
       D.days = D.days.filter(x => x !== k).concat(k).slice(-60);
-      const gift = 1 + (D.streak % 7 === 0 ? 4 : D.streak % 3 === 0 ? 2 : 0); save.hints += gift;
+      const gift = 1 + (D.streak % 7 === 0 ? 4 : D.streak % 3 === 0 ? 2 : 0); save.hints += gift; G.dailyGift = gift;
       reward = `+${gift} hint${gift > 1 ? 's' : ''}${gift > 1 ? ` · ${D.streak}-day streak bonus!` : ''}`;
       remindTomorrow();
     }
@@ -1361,6 +1408,7 @@ function win() {
     $('#wReward').hidden = !reward; $('#wReward').textContent = reward;
     $('#wShare').hidden = !!key;
     $('#wRate').hidden = !askRate(key, stars);
+    winExtras(key);
     $('#wNext').textContent = key && isBoss(key) ? `On to the ${WORLDS[worldOf(key) + 1].name}` : key > LAST ? 'Next floor' : 'Next level';
     $('#win').hidden = false; $('#cast').classList.add('off');
     $('#wPic').hidden = !G.def.pic; if (G.def.pic) drawPicture($('#wPic'), G.def.pic);
@@ -1408,6 +1456,20 @@ $('#wNext').onclick = () => { $('#win').hidden = true; const n = G.idx + 1; mayb
 $('#wRetry').onclick = () => { $('#win').hidden = true; const g = G; maybeInterstitial(() => startPuzzle(g.kind, g.idx)); };
 $('#wShare').onclick = () => shareDaily();
 // ask for a rating once, after a three-star win from level 8 on, when the player is having a good time
+// Every third win (or when hints run out) the win card offers +2 hints for a short ad; the daily gift can be doubled.
+// From level 20, players who still see ads are offered the starter pack once.
+function winExtras(key) {
+  const sp = findProduct('starter_pack'), ad = $('#wAd'), dailyGift = !key && G.dailyGift;
+  save.wins = (save.wins || 0) + 1; persist();
+  const offerAd = dailyGift || save.hints === 0 || save.wins % 3 === 0;
+  ad.hidden = !offerAd; ad.disabled = false;
+  ad.textContent = dailyGift ? `Watch an ad: double today's gift (+${dailyGift})` : 'Watch an ad: +2 hints';
+  ad.onclick = () => { ad.disabled = true; money.rewarded('Watch for more hints').then(ok => { if (!ok) { ad.disabled = false; return; } const n = dailyGift || 2; save.hints += n; persist(); ad.hidden = true; $('#wReward').hidden = false; $('#wReward').textContent = `+${n} hints. Thank you!`; }); };
+  const showOffer = key && key >= 20 && !save.noAds && !save.starterSeen && money.available(sp) && $('#wRate').hidden;
+  $('#wOffer').hidden = !showOffer;
+  if (showOffer) { save.starterSeen = true; persist(); track('offer_shown', { name: 'starter_pack' }); }
+  $('#wOfferBuy').onclick = async () => { $('#wOfferBuy').disabled = true; const err = await money.buy(sp); $('#wOfferBuy').disabled = false; if (save.noAds) $('#wOffer').hidden = true; else if (err) toast(err); };
+}
 function askRate(key, stars) {
   if (!key || stars < 3 || Object.keys(save.stars).length < 8) return false;
   save.rateNative = save.rateNative || {};
@@ -1449,6 +1511,7 @@ let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (!G && !particles.length) { running = false; return; }
+  if (G && G.anim) stepAnim(now);
   if (G && G.spin && !G.solved) { G.theta += G.spin * dt; if (G.drag >= 0 && G.ptr) dragTo(G.ptr); }
   else if (G && G.spin) G.theta += G.spin * dt * Math.max(0, 1 - (now - G.solvedAt) / 1500);
   draw(now / 1000, dt);
@@ -1627,11 +1690,12 @@ const PRODUCTS = [
   { id: 'remove_ads', name: 'Remove ads', once: true, noAds: true, price: '£2.99', desc: 'No more ads between levels, ever. Hints from ads stay available.' },
   { id: 'hints_10', name: '10 hints', hints: 10, price: '£0.99', desc: 'A pouch of wizard hints.' },
   { id: 'hints_40', name: '40 hints', hints: 40, price: '£2.99', desc: 'A whole spellbook of hints.', tag: 'Best value' },
+  { id: 'starter_pack', name: 'Wizard\'s starter pack', once: true, noAds: true, hints: 25, price: '£3.99', desc: 'No more ads between levels, plus 25 hints. One time only.', tag: 'Best deal' },
 ];
 const findProduct = id => PRODUCTS.find(p => p.id === id);
 // App Store product ids are unique across the whole developer account, so a few iPhone ids carry a game prefix.
 // The game always uses the plain ids; storeId/gameId translate at the store boundary.
-const STORE_IDS = PLATFORM === 'ios' ? { remove_ads: 'kw_remove_ads' } : {};
+const STORE_IDS = PLATFORM === 'ios' ? { remove_ads: 'kw_remove_ads', starter_pack: 'kw_starter_pack' } : {};
 const storeId = id => STORE_IDS[id] || id;
 const gameId = sid => Object.keys(STORE_IDS).find(k => STORE_IDS[k] === sid) || sid;
 const INTERSTITIAL = { everyLevels: 3, minGap: 90, fromLevel: 15 };
@@ -1717,6 +1781,8 @@ const money = {
   },
   price(p) { const pr = this.billing && this.billing.get(storeId(p.id)); return (pr && pr.pricing && pr.pricing.price) || p.price; },
   ownsProduct(p) { return p.once && this.granted.some(t => t.endsWith(':' + p.id)); },
+  // in the apps a product only shows once it exists in the store, so a new one can ship before it's set up
+  available(p) { return !this.native || !!(this.billing && this.billing.get(storeId(p.id))); },
   async buy(p) {
     if (this.native) {
       if (!this.billing) return 'The store is not available right now. Check your connection and try again.';
@@ -1913,7 +1979,7 @@ function renderShop(msg) {
   }).join('');
   document.querySelectorAll('#skins canvas').forEach(cn => preview(cn, cn.dataset.skin));
   $('#extras').innerHTML = `<div class="item"><div class="info"><b>Free hint</b><small>Watch a short ad. You have ${save.hints}.</small></div><button class="buy ad" id="xHint">Watch ad</button></div>` +
-    PRODUCTS.map(p => { const owned = money.ownsProduct(p) || (p.noAds && save.noAds);
+    PRODUCTS.filter(p => money.available(p) && !(p.id === 'starter_pack' && save.noAds && !money.ownsProduct(p))).map(p => { const owned = money.ownsProduct(p) || (p.noAds && save.noAds);
       return `<div class="item"><div class="info"><b>${p.name}${p.tag ? ` · ${p.tag}` : ''}</b><small>${owned ? 'Owned. Thank you!' : p.desc}</small></div><button class="buy" data-iap="${p.id}" ${owned ? 'disabled' : ''}>${owned ? 'Owned' : money.price(p)}</button></div>`; }).join('') +
     (money.native ? `<div class="row"><button class="ghost" id="xRestore">Restore purchases</button></div>` : '');
   $('#shopMsg').textContent = msg || (money.native ? '' : 'Test mode: nothing is charged here.');
