@@ -136,6 +136,8 @@ body, .icon-btn, .tool, .moves, .lv, .chip { transition: background-color .4s; }
 #cast.off { opacity: 0; transition: opacity .3s; }
 #cast .reveal { position: absolute; left: 0; right: 0; top: calc(11% + clamp(46px, 14vw, 66px)); text-align: center; font-family: var(--display); font-weight: 800; font-size: clamp(20px, 6vw, 28px); color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,.35), 0 0 14px rgba(0,0,0,.35); opacity: 0; }
 #cast.shown .reveal { animation: letterpop .5s cubic-bezier(.2,1.8,.4,1) forwards; }
+.lv.boss { box-shadow: inset 0 0 0 3px var(--honey); }
+.lv.boss::before { content: 'BOSS'; position: absolute; top: 3px; left: 6px; font-size: 9px; letter-spacing: .04em; color: var(--honey); }
 .lv.pic::after { content: '?'; position: absolute; top: 3px; right: 6px; font-size: 13px; color: var(--honey); }
 @keyframes wizrise { to { transform: translateY(0); } }
 @keyframes wizbob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -6px; } }
@@ -145,6 +147,9 @@ body, .icon-btn, .tool, .moves, .lv, .chip { transition: background-color .4s; }
 .card .peek { width: 96px; height: 93px; object-fit: contain; margin: -78px auto -10px; animation: peek .5s cubic-bezier(.25,1.6,.5,1) both, wizbob 1.6s ease-in-out .5s infinite; }
 @keyframes peek { from { transform: translateY(30px) scale(.6); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #cast.on .bigwiz, #cast .bigwiz img, #cast.on .word i, .card .peek { animation-duration: .01s !important; animation-delay: 0s !important; } }
+.card.rule { margin-top: 56px; overflow: visible; max-height: none; }
+.card.rule .rsub { color: var(--honey); font-family: var(--display); font-size: 20px; margin-top: -8px; }
+.card.rule #ruleText p { text-align: left; color: var(--ink); }
 .card .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
 .stat { display: flex; justify-content: center; gap: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .stat span { display: flex; flex-direction: column; align-items: center; }
@@ -406,6 +411,15 @@ HGSplash.show();
   </div>
 </div>
 
+<div class="overlay" id="rule" hidden>
+  <div class="card rule">
+    <img class="peek" data-pose="peek" alt="">
+    <h2 id="ruleTitle">New rule</h2>
+    <p class="rsub" id="ruleSub"></p>
+    <div id="ruleText"></div>
+    <div class="row"><button class="go" id="ruleGo">Let's untie it</button></div>
+  </div>
+</div>
 <div class="toast" id="toast" hidden></div>
 
 <script>
@@ -507,9 +521,12 @@ function bestMove(def, P, E, inc) {
 /* ---------- level generation ---------- */
 // Build a planar graph (Euclidean MST plus shortest non-crossing extras), then scramble the pins onto a ring.
 // Locked pins stay where they belong; tied pins keep their offset from each other, so every level stays solvable.
-// o: { n, e: rope target, cross: min crossings, locks, links, stretch, disc, shape: { pts, E } for a picture, scramble }
+// o: { n, e: rope target, cross: min crossings, maxCross, locks, ice, links, stretch, fog, disc, shape: { pts, E } for a picture, scramble }
+// Ice pins sit where they belong, like locked pins, and thaw once none of their ropes is knotted. Mist hides knots until they are untied.
 function genLevel(seed, o) {
   if (o.shape) o = { ...o, n: o.shape.pts.length, e: o.shape.E.length };
+  const ice = o.ice || 0;
+  if (ice) o = { ...o, locks: (o.locks || 0) + ice };
   const n = o.n, locks = o.locks || 0, links = o.links || 0, nStretch = o.stretch || 0, special = locks || links;
   const inside = p => !o.disc || dist(p, CEN) <= 0.42;
   for (let attempt = 0; attempt < 160; attempt++) {
@@ -540,6 +557,7 @@ function genLevel(seed, o) {
     const R3 = rng(seed * 17 + attempt), locked = pts.map(() => false), link = pts.map(() => -1), follower = pts.map(() => false);
     const order = pts.map((_, i) => i).sort(() => R3() - 0.5);
     for (let t = 0; t < locks; t++) locked[order[t]] = true;
+    const iced = pts.map((_, i) => order.indexOf(i) < ice);   // the first locked pins in the order are the ice ones
     for (let t = 0; t < links; t++) {
       const free = order.filter(i => !locked[i] && link[i] < 0); let made = false;
       for (const i of free) { const j = free.find(j => j !== i && dist(pts[i], pts[j]) > 0.12 && dist(pts[i], pts[j]) < 0.3); if (j !== undefined) { link[i] = j; link[j] = i; follower[j] = true; made = true; break; } }
@@ -561,7 +579,11 @@ function genLevel(seed, o) {
         for (let i = 0; i < n && ok; i++) { if (dist(fitArea(def0, start[i]), start[i]) > 1e-6 || start[i].x < 0.03 || start[i].x > 0.97 || start[i].y < 0.03 || start[i].y > 0.97) ok = false; for (let j = i + 1; j < n && ok; j++) if (dist(start[i], start[j]) < 0.075) ok = false; }
         if (!ok) continue;
       }
-      if (crossings(start, E).length >= need) {
+      const nc = crossings(start, E);
+      if (nc.length >= need && (!o.maxCross || nc.length <= Math.max(need, Math.round(o.maxCross * (n - locks) / n)))) {
+        if (ice) { const bad = new Set(nc.flat()); if (!iced.every((f, k) => !f || E.some((e, ei) => (e[0] === k || e[1] === k) && bad.has(ei)))) continue; }
+        const fog = o.fog ? mistOver(start, E, nc, o.fog) : null;
+        if (o.fog && !fog) continue;
         // stretchy ropes: long enough for any order of straight moves into the solved layout, and no longer
         let maxLen = null;
         if (nStretch) {
@@ -569,7 +591,7 @@ function genLevel(seed, o) {
           const pick = E.map((e, i) => i).filter(i => !(locked[E[i][0]] && locked[E[i][1]]) && link[E[i][0]] !== E[i][1]).sort((a, b) => reach[a] - reach[b]).slice(0, nStretch * 2).sort(() => R2() - 0.5).slice(0, nStretch);
           maxLen = E.map((e, i) => pick.includes(i) ? reach[i] * 1.06 + 0.03 : 0);
         }
-        const def = { start, E, n, solved: pts, locked: special ? locked : null, link: links ? link : null, maxLen, disc: !!o.disc, pic: o.pic || null };
+        const def = { start, E, n, solved: pts, locked: special ? locked : null, ice: ice ? iced : null, fog, link: links ? link : null, maxLen, disc: !!o.disc, pic: o.pic || null };
         // par: greedy single-pin solver
         const P = start.map(p => ({ ...p })), inc = incidence(n, E); let steps = 0, m;
         while (crossings(P, E).length && steps < n * 3 && (m = bestMove(def, P, E, inc))) { tryMove(def, P, m.k, m).forEach(([g, p]) => P[g] = p); steps++; }
@@ -581,6 +603,23 @@ function genLevel(seed, o) {
     }
   }
   return null;
+}
+
+// Mist patches over the thickest clumps of knots: each hides at least two knots and patches don't overlap.
+const MIST_R = 0.16, mistIn = (p, f) => Math.hypot(p.x - f.x, (p.y - f.y) * BOARD_ASPECT) < f.r;
+function mistOver(P, E, cr, count) {
+  const pts = cr.map(([i, j]) => interPt(P[E[i][0]], P[E[i][1]], P[E[j][0]], P[E[j][1]])), out = [];
+  for (let k = 0; k < count; k++) {
+    let best = null;
+    for (const c of pts) {
+      const f = { x: clamp(c.x, 0.18, 0.82), y: clamp(c.y, 0.14, 0.86), r: MIST_R };
+      if (out.some(g => Math.hypot(g.x - f.x, (g.y - f.y) * BOARD_ASPECT) < g.r + f.r)) continue;
+      const hid = pts.filter(q => mistIn(q, f)).length;
+      if (hid >= 2 && (!best || hid > best.hid)) best = { ...f, hid };
+    }
+    if (!best) break; delete best.hid; out.push(best);
+  }
+  return out.length ? out : null;
 }
 
 // Other ways to scatter the pins than a plain ring. t-th of m pins, a: a random turn.
@@ -721,6 +760,14 @@ const PICTURES = [];
 { const p = [[40, 4], [60, 4], [60, 20], [40, 20], [42, 46], [58, 46], [80, 72], [92, 100], [74, 132], [26, 132], [8, 100], [20, 72]];
   const E = [[0, 1], [1, 2], [2, 3], [3, 0], [3, 4], [2, 5], [5, 6], [6, 7], [7, 8], [8, 9], [9, 10], [10, 11], [11, 4], [10, 7]];
   PICTURES.push({ id: 'potion', name: 'a magic potion', h: 136, p, E, f: [['#8a5a2e', [0, 1, 2, 3]], ['#d6ecf7', [3, 2, 5, 6, 7, 10, 11, 4]], ['#8a6cd1', [10, 7, 8, 9]]] }); }
+// Snowflake: six points around a hexagon
+{ const p = ring(50, 50, 17, 17, 6, -90).concat(ring(50, 50, 46, 46, 6, -60));
+  const E = cyc(0, 5); for (let i = 0; i < 6; i++) E.push([i, 6 + i], [(i + 1) % 6, 6 + i]);
+  PICTURES.push({ id: 'snowflake', name: 'a snowflake', h: 100, p, E, f: [['#e3f3ff', [0, 1, 2, 3, 4, 5]]].concat([0, 1, 2, 3, 4, 5].map(i => ['#8fcaf5', [i, 6 + i, (i + 1) % 6]])) }); }
+// Mountain: two snowy peaks
+{ const p = [[4, 92], [96, 92], [34, 12], [72, 32], [52, 56], [23, 42], [46, 40], [62, 50], [83, 52], [52, 92]];
+  const E = [[0, 5], [5, 2], [2, 6], [6, 4], [4, 7], [7, 3], [3, 8], [8, 1], [1, 9], [9, 0], [5, 6], [7, 8], [4, 9]];
+  PICTURES.push({ id: 'mountain', name: 'a snowy mountain', h: 100, p, E, f: [['#7d8fb3', [0, 5, 6, 4, 9]], ['#5f6f96', [9, 4, 7, 8, 1]], ['#ffffff', [5, 2, 6]], ['#ffffff', [7, 3, 8]]] }); }
 const BOARD_ASPECT = 1.6;   // a phone's board is about this much taller than wide, so pictures keep their shape
 function picShape(pic, disc) {
   const r = Math.max(...pic.p.map(([x, y]) => Math.hypot(x - 50, y - pic.h / 2)));
@@ -732,52 +779,79 @@ function picShape(pic, disc) {
 // 5 worlds of 30 levels. Level numbers run 1-150 across worlds, so Forest saves from before the update still count.
 const PER = 30;
 const WORLDS = [
-  { name: 'Forest', sub: 'Classic knots', intro: '', n: [4, 12],
+  { name: 'Forest', sub: 'Classic knots', intro: '', n: [4, 11], boss: 'The Bramble Snarl',
     theme: { frame: ['#1c3a2e', '#25493b', '#2f5a48'], felt: '#e6eed6', line: '#d3e0bf', dot: '#d6e3c2', art: 'leaves' } },
-  { name: 'Castle', sub: 'Locked pins', intro: 'Iron pins can\'t move', n: [6, 13], locks: [1, 3],
+  { name: 'Castle', sub: 'Locked pins', intro: 'Iron pins can\'t move', n: [6, 12], boss: 'The Iron Tangle',
     theme: { frame: ['#2a2c44', '#363955', '#444868'], felt: '#e7e3ec', line: '#d3cddb', dot: '#d8d2e0', art: 'bricks' } },
-  { name: 'Docks', sub: 'Stretchy ropes', intro: 'Striped ropes have a limit', n: [6, 13], stretch: [2, 5], locks: [0, 1],
+  { name: 'Docks', sub: 'Stretchy ropes', intro: 'Striped ropes have a limit', n: [6, 12], boss: 'The Kraken Knot',
     theme: { frame: ['#1b3446', '#244459', '#2e546c'], felt: '#ecdfc4', line: '#dccaa6', dot: '#ddcba8', art: 'planks' } },
-  { name: 'Clouds', sub: 'Tied pins', intro: 'Tied pins move together', n: [7, 14], links: [1, 3], stretch: [0, 2],
+  { name: 'Clouds', sub: 'Tied pins', intro: 'Tied pins move together', n: [7, 13], boss: 'The Storm Braid',
     theme: { frame: ['#2d4a73', '#385a87', '#456a9a'], felt: '#e4f0fb', line: '#cfe1f2', dot: '#d3e5f5', art: 'clouds' } },
-  { name: 'Void', sub: 'Spinning board', intro: 'The board keeps spinning', n: [7, 14], disc: true, spin: [0.1, 0.3], locks: [0, 2], links: [0, 2], stretch: [0, 2],
+  { name: 'Void', sub: 'Spinning board', intro: 'The board keeps spinning', n: [7, 11], disc: true, spin: [0.1, 0.26], boss: 'The Star Snarl',
     theme: { frame: ['#140d26', '#21173b', '#2e2150'], felt: '#1d1433', line: '#2e2150', dot: '#ffffff', art: 'stars', dark: true } },
+  { name: 'Peaks', sub: 'Mist and ice', intro: 'Mist hides knots', n: [7, 13], boss: 'The Frost Hitch',
+    theme: { frame: ['#263d52', '#304b63', '#3b5a76'], felt: '#eef4f8', line: '#d6e3ee', dot: '#d2e1ee', art: 'snow' } },
+  { name: 'Tower', sub: 'Endless floors', intro: '', n: [9, 13], tower: true,
+    theme: { frame: ['#33203f', '#42294f', '#52335f'], felt: '#efe8f3', line: '#ddd0e6', dot: '#ddd0e6', art: 'bricks' } },
 ];
-const LAST = WORLDS.length * PER;
-const worldOf = i => Math.floor((i - 1) / PER), localOf = i => (i - 1) % PER + 1;
+// Levels 1-180 are six worlds of 30. From 181 the Wizard's Tower climbs for ever.
+const TOWER = 6, LAST = TOWER * PER;
+const worldOf = i => Math.min(TOWER, Math.floor((i - 1) / PER)), localOf = i => i > LAST ? i - LAST : (i - 1) % PER + 1;
 const cache = {};
-// Picture knots: every 5th level from Forest 15 on, easiest pictures first. Flower and snowman only come up in the Daily Knot.
-const PIC_ORDER = ['letter', 'bolt', 'kite', 'bell', 'boat', 'crown', 'teacup', 'key', 'star', 'rocket', 'gem', 'leaf', 'fish', 'moon', 'cat', 'mushroom',
-  'hat', 'potion', 'owl', 'heart', 'umbrella', 'butterfly', 'sun', 'house', 'tree', 'apple', 'ghost', 'castle'], SCRAMBLES = ['spiral', 'rings', 'wave', 'grid', 'ring'];
-const PIC_LEVELS = []; for (let w = 0; w < WORLDS.length; w++) for (let li = w ? 5 : 15; li <= PER; li += 5) PIC_LEVELS.push(w * PER + li);
-const picOf = i => { const k = PIC_LEVELS.indexOf(i); return k < 0 ? null : PICTURES.find(p => p.id === PIC_ORDER[k % PIC_ORDER.length]); };
+// Every rule arrives alone in its own world first, then old rules come back one at a time:
+// level 11 brings the second rule, 16 or 21 the third. Picture levels sit away from the start of a world and the peaks,
+// and level 30 is always the boss: the biggest picture of the world.
+const PIC_SLOTS = [[13, 17, 24], [8, 14, 18, 24, 27], [8, 14, 18, 24, 27], [8, 14, 18, 24, 27], [8, 14, 18, 24, 27], [8, 17, 24]];
+const PIC_ORDER = ['bolt', 'letter', 'kite', 'bell', 'gem', 'boat', 'crown', 'teacup', 'key', 'star', 'rocket', 'leaf', 'cat', 'fish', 'hat', 'moon',
+  'mushroom', 'potion', 'heart', 'house', 'sun', 'umbrella', 'tree', 'snowflake', 'mountain', 'flower'], SCRAMBLES = ['spiral', 'rings', 'wave', 'grid', 'ring'];
+const BOSS_PICS = ['owl', 'ghost', 'apple', 'butterfly', 'castle', 'snowman'];
+const PIC_LEVELS = []; PIC_SLOTS.forEach((sl, w) => sl.concat(PER).forEach(li => PIC_LEVELS.push(w * PER + li)));
+const isBoss = i => i <= LAST && localOf(i) === PER;
+const picOf = i => { if (isBoss(i)) return PICTURES.find(p => p.id === BOSS_PICS[worldOf(i)]); const k = PIC_LEVELS.filter(j => !isBoss(j)).indexOf(i); return k < 0 ? null : PICTURES.find(p => p.id === PIC_ORDER[k]); };
+// The difficulty wave: each block of 10 levels climbs from a breather to a peak at 10, 20 and 30, and each block starts a bit higher.
+function waveOf(li) { const b = Math.floor((li - 1) / 10), f = ((li - 1) % 10) / 9; return clamp(0.06 + 0.2 * b + 0.5 * Math.pow(f, 1.3), 0, 1); }
+// Which rules are in play: the world's own rule from level 1, older ones joining later.
+function rulesOf(w, li, D) {
+  const r = (a, b) => Math.round(a + (b - a) * D);
+  switch (w) {
+    case 1: return { locks: li <= 10 ? 1 : li <= 20 ? 2 : r(2, 3) };
+    case 2: return { stretch: li <= 10 ? 2 : r(3, 4), locks: li > 10 ? 1 : 0 };
+    case 3: return { links: li <= 10 ? 1 : r(2, 3), stretch: li > 10 ? r(1, 2) : 0 };
+    case 4: return { spin: true, locks: li > 10 ? 1 : 0, stretch: li > 15 ? r(1, 2) : 0, links: li > 20 ? 1 : 0 };
+    case 5: return { fog: li <= 10 ? r(1, 2) : r(2, 3), ice: li > 10 ? r(1, 2) : 0, locks: li > 20 ? 1 : 0 };
+    default: return {};
+  }
+}
+// One Tower floor: the rules of a different world every five floors, in waves that never quite end.
+function towerOf(f) {
+  const w = 1 + Math.floor((f - 1) / 5) % 5, li = 21 + (f - 1) % 10, D = 0.55 + 0.4 * (((f - 1) % 10) / 9);
+  return { w, li, D };
+}
 function levelDef(i) {
   if (cache[i]) return cache[i];
-  const w = worldOf(i), Wd = WORLDS[w], li = localOf(i), t = (li - 1) / (PER - 1);
-  const pic = picOf(i);
+  let w = worldOf(i), li = localOf(i), D = i <= LAST ? waveOf(li) : 0, rw = w;
+  if (w === TOWER) ({ w: rw, li, D } = towerOf(li));
+  const Wd = WORLDS[w], RW = WORLDS[rw], rules = rulesOf(rw, li, D), pic = i <= LAST && picOf(i);
+  const spin = rules.spin ? (RW.spin[0] + (RW.spin[1] - RW.spin[0]) * D) * (li % 2 ? 1 : -1) : 0;
+  const o = { locks: rules.locks || 0, stretch: rules.stretch || 0, links: rules.links || 0, ice: rules.ice || 0, fog: rules.fog || 0, disc: !!RW.disc };
+  let def;
   if (pic) {
-    const late = clamp((t - 0.3) / 0.7, 0, 1), lerp = (r, x = t) => r ? Math.round(r[0] + (r[1] - r[0]) * x) : 0, k = PIC_LEVELS.indexOf(i);
-    const shape = picShape(pic, !!Wd.disc), n = shape.pts.length;
-    const def = genLevel(424243 + i * 7919, { shape, pic, scramble: SCRAMBLES[k % SCRAMBLES.length], cross: Math.round(n * (0.5 + 0.6 * t + 0.1 * w)),
-      locks: w === 1 ? lerp(Wd.locks) : lerp(Wd.locks, late), stretch: w === 2 ? lerp(Wd.stretch) : lerp(Wd.stretch, late), links: w === 3 ? lerp(Wd.links) : lerp(Wd.links, late), disc: !!Wd.disc });
-    if (def) def.spin = Wd.spin ? (Wd.spin[0] + (Wd.spin[1] - Wd.spin[0]) * t) * (li % 2 ? 1 : -1) : 0;
-    return (cache[i] = def);
+    if (isBoss(i)) D = 1.05;
+    const shape = picShape(pic, o.disc), n = shape.pts.length, cross = Math.round(n * (0.4 + 0.9 * D));
+    const k = PIC_LEVELS.indexOf(i);
+    def = genLevel(424243 + i * 7919, { ...o, shape, pic, scramble: SCRAMBLES[k % SCRAMBLES.length], cross, maxCross: Math.round(cross * 1.6) + 2 })
+      || genLevel(424243 + i * 7919, { ...o, shape, pic, scramble: SCRAMBLES[k % SCRAMBLES.length], cross });
+  } else if (w === 0 && li <= 4) {   // the first four Forest levels stay exactly as players learned them
+    const n = Math.round(4 + (li - 1) / 29 * 8);
+    def = genLevel(9137 + i * 7919, { n, e: Math.min(3 * n - 6, Math.round(n * (1.25 + 0.45 * (li - 1) / 29))), cross: Math.max(1, Math.round(n * (0.3 + 0.9 * (li - 1) / 29))) });
+  } else {
+    const Rn = o.disc ? RW.n : Wd.n, n = Math.round(Rn[0] + (Rn[1] - Rn[0]) * D) + (li % 10 === 0 ? 1 : 0);   // spinning floors keep the Void's smaller boards
+    const K = Math.max(1, Math.round(n * (0.3 + 1.3 * D)));
+    const opt = { ...o, n, e: Math.min(3 * n - 6, Math.round(n * (1.2 + 0.5 * D))), cross: Math.max(1, Math.round(K * 0.8)), maxCross: Math.ceil(K * 1.35) + 1 };
+    const seed = 2000003 * (w + 1) + 9137 + li * 7919 + (w === TOWER ? i * 31 : 0);
+    def = genLevel(seed, opt) || genLevel(seed, { ...opt, maxCross: 0 });
   }
-  if (w === 0) {   // the original 30 Forest levels, unchanged
-    const n = Math.round(4 + t * 8);
-    return (cache[i] = genLevel(9137 + i * 7919, { n, e: Math.min(3 * n - 6, Math.round(n * (1.25 + 0.45 * t))), cross: Math.max(1, Math.round(n * (0.3 + 0.9 * t))) }));
-  }
-  // later worlds ease in: the new twist arrives alone, then the board fills up; every 10th level is a big one
-  const lerp = (r, x = t) => r ? Math.round(r[0] + (r[1] - r[0]) * x) : 0;
-  const big = li % 10 === 0 ? 1 : 0, n = lerp(Wd.n) + big;
-  const late = clamp((t - 0.3) / 0.7, 0, 1);
-  const o = {
-    n, e: Math.min(3 * n - 6, Math.round(n * (1.3 + 0.45 * t))), cross: Math.max(2, Math.round(n * (0.45 + 0.75 * t))),
-    locks: w === 1 ? lerp(Wd.locks) : lerp(Wd.locks, late), stretch: w === 2 ? lerp(Wd.stretch) : lerp(Wd.stretch, late),
-    links: w === 3 ? lerp(Wd.links) : lerp(Wd.links, late), disc: !!Wd.disc,
-  };
-  const def = genLevel(1000003 * w + 9137 + li * 7919, o);
-  if (def) def.spin = Wd.spin ? (Wd.spin[0] + (Wd.spin[1] - Wd.spin[0]) * t) * (li % 2 ? 1 : -1) : 0;
+  if (def) { def.spin = spin; def.boss = isBoss(i) ? Wd.boss : null; def.world = rw; }
   return (cache[i] = def);
 }
 function todayKey(d = new Date()) { return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); }
@@ -794,7 +868,7 @@ const DAILY_TWISTS = [   // by getDay(), Sunday first
 const DAY0 = Date.UTC(2026, 9, 1);
 const dailyNo = (d = new Date()) => Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - DAY0) / 864e5) + 1;
 const dailyTwist = (d = new Date()) => DAILY_TWISTS[d.getDay()];
-const dailyPic = (d = new Date()) => PICTURES[(dailyNo(d) * 7) % PICTURES.length];
+const dailyPic = (d = new Date()) => PICTURES[(dailyNo(d) * 7) % 30];   // the first 30 pictures, so new ones never shift the daily order
 function dailyDef() {
   const k = todayKey(); if (cache['d' + k]) return cache['d' + k];
   const tw = dailyTwist(), pic = dailyPic(), disc = !!WORLDS[tw.w].disc, shape = picShape(pic, disc);
@@ -868,6 +942,10 @@ const SONGS = [
   { bpm: 70, chords: [[41, [57, 60, 64, 69]], [43, [59, 62, 67, 71]], [40, [55, 59, 62, 67]], [45, [57, 60, 64, 69]]], scale: [77, 79, 81, 83, 84, 88, 89], lead: 'bell', arp: 'bell', shaker: 0, kick: 0, pad: 0.06 },
   // Void: A minor, slow glassy drones
   { bpm: 62, chords: [[33, [57, 60, 64, 71]], [29, [57, 60, 65, 69]], [36, [55, 60, 64, 67]], [28, [56, 59, 64, 68]]], scale: [69, 71, 72, 76, 79, 81], lead: 'glass', arp: 'glass', shaker: 0, kick: 0.35, pad: 0.08 },
+  // Peaks: E major, sleigh-bell sparkle over a slow harp
+  { bpm: 80, chords: [[40, [56, 59, 64, 68]], [37, [56, 61, 64, 68]], [45, [57, 61, 64, 69]], [47, [59, 63, 66, 71]]], scale: [76, 78, 80, 83, 85, 88], lead: 'bell', arp: 'harp', shaker: 0.5, kick: 0, pad: 0.06 },
+  // Tower: D minor, marching harp and glass
+  { bpm: 92, chords: [[38, [62, 65, 69, 74]], [34, [58, 62, 65, 70]], [36, [60, 64, 67, 72]], [33, [57, 61, 64, 69]]], scale: [74, 76, 77, 79, 81, 82, 86], lead: 'glass', arp: 'harp', shaker: 0.3, kick: 0.55, pad: 0.06 },
 ];
 function voice(a, out, kind, t, f, vol, dur) {
   const env = (g, at, peak, rel) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + at); g.gain.exponentialRampToValueAtTime(0.0001, t + at + rel); };
@@ -1022,21 +1100,40 @@ function startPuzzle(kind, idx) {
   const def = kind === 'daily' ? dailyDef() : levelDef(idx);
   if (!def) { toast('This level could not be built. Try another.'); return; }
   const w = kind === 'daily' ? dailyTwist().w : worldOf(idx);
-  G = { kind, idx, w, def, P: def.start.map(p => ({ ...p })), E: def.E, inc: incidence(def.n, def.E), moves: 0, undo: [], solved: false, hint: null, drag: -1, lastTap: 0, solvedAt: 0, theta: 0, spin: def.spin || 0, shake: null, ptr: null, strain: false, flash: {}, wob: [], combo: 0, knots: null };
+  G = { kind, idx, w: kind === 'level' ? worldOf(idx) : w, def: { ...def, locked: def.locked && def.locked.slice() }, mist: (def.fog || []).map(f => ({ ...f, gone: 0 })), P: def.start.map(p => ({ ...p })), E: def.E, inc: incidence(def.n, def.E), moves: 0, undo: [], solved: false, hint: null, drag: -1, lastTap: 0, solvedAt: 0, theta: 0, spin: def.spin || 0, shake: null, ptr: null, strain: false, flash: {}, wob: [], combo: 0, knots: null };
   G.cross = crossings(G.P, G.E).length; G.startCross = G.cross; G.knots = knotMap();
-  $('#gName').textContent = kind === 'daily' ? `Daily #${dailyNo()}` : `${WORLDS[w].name} ${localOf(idx)}`;
+  $('#gName').textContent = kind === 'daily' ? `Daily #${dailyNo()}` : G.w === TOWER ? `Tower ${localOf(idx)}` : def.boss ? `${WORLDS[G.w].name} boss` : `${WORLDS[G.w].name} ${localOf(idx)}`;
   $('#gPar').textContent = `par ${def.par}`; hideCast();
-  applyTheme(w); music.want(w);
+  applyTheme(G.w); music.want(G.w);
   setWizard(false);
   updateHud();
-  const intro = kind === 'level' ? localOf(idx) <= 2 && WORLDS[w].intro : `${dailyTwist().name}: ${dailyTwist().sub.toLowerCase()}`;
-  if (intro) { say(intro, 3200); if (localOf(idx) === 1) toast(intro); } else if (def.pic) say('A picture is hiding inside', 3200); else say(`Untie ${G.cross} knot${G.cross === 1 ? '' : 's'}`);
+  ruleCard(G);
+  const intro = kind === 'level' ? localOf(idx) <= 2 && worldOf(idx) < TOWER && WORLDS[G.w].intro : `${dailyTwist().name}: ${dailyTwist().sub.toLowerCase()}`;
+  if (intro) { say(intro, 3200); if (localOf(idx) === 1) toast(intro); } else if (def.pic) say('Hidden picture!', 3200); else say(`Untie ${G.cross} knot${G.cross === 1 ? '' : 's'}`);
   // first ever level: a free walkthrough. The glowing pin, its ring and a sliding finger show each move.
   G.tut = kind === 'level' && idx === 1 && !save.tutDone && !save.stars[1];
   if (G.tut) { toast('Red dots are knots. Drag the glowing pin into its ring.'); guide(); }
   show('game'); resize();
   track('level_start', { level_name: levelName(G), level: kind === 'daily' ? 0 : idx, world: w });
   if (!running) { running = true; requestAnimationFrame(loop); }
+}
+const RULES = [
+  { id: 'lock', has: d => d.locked && d.locked.some((l, k) => l && !(d.ice && d.ice[k])), name: 'Locked pins', text: 'Iron pins never move. Untangle the ropes around them.' },
+  { id: 'stretch', has: d => d.maxLen && d.maxLen.some(Boolean), name: 'Stretchy ropes', text: 'Striped ropes only stretch so far. They glow orange at full stretch.' },
+  { id: 'link', has: d => d.link && d.link.some(l => l >= 0), name: 'Tied pins', text: 'Pins joined by a silver thread move together.' },
+  { id: 'spin', has: d => d.spin, name: 'Spinning board', text: 'The whole board turns slowly. Knots spin with it.' },
+  { id: 'fog', has: d => d.fog && d.fog.length, name: 'Mist', text: 'Mist hides the knots under it. Untie them all and the mist lifts.' },
+  { id: 'ice', has: d => d.ice && d.ice.some(Boolean), name: 'Ice pins', text: 'Ice pins are frozen until none of their ropes is knotted. Then they thaw and you can move them.' },
+];
+function ruleCard(g) {
+  const fresh = RULES.filter(r => r.has(g.def) && !(save.rules || []).includes(r.id));
+  const boss = g.kind === 'level' && g.def.boss;
+  if (!fresh.length && !boss) return;
+  if (fresh.length) { save.rules = (save.rules || []).concat(fresh.map(r => r.id)); persist(); }
+  $('#ruleTitle').textContent = boss ? g.def.boss : fresh.length > 1 ? 'New rules' : 'New rule';
+  $('#ruleSub').textContent = boss ? `Boss knot of the ${WORLDS[g.w].name}` : fresh[0].name;
+  $('#ruleText').innerHTML = (boss ? `<p>The biggest tangle in the ${WORLDS[g.w].name}. Untie it to open the way on and win a chest of hints.</p>` : '') + fresh.map(r => `<p><b>${r.name}.</b> ${r.text}</p>`).join('');
+  $('#rule').hidden = false;
 }
 function updateHud() {
   $('#gMoves').textContent = G.moves;
@@ -1070,8 +1167,8 @@ cv.addEventListener('pointerdown', e => {
     if (now - G.lastTap < 320) { undo(); G.lastTap = 0; } else G.lastTap = now;
     return;
   }
-  if (G.def.locked && G.def.locked[i]) { G.shake = { i, t: performance.now() }; clank(); buzz('warn'); say('That pin is locked', true); return; }
-  pinTap(); buzz('tick'); G.combo = 0;
+  if (G.def.locked && G.def.locked[i]) { G.shake = { i, t: performance.now() }; clank(); buzz('warn'); say(G.def.ice && G.def.ice[i] ? 'Frozen! Untie its ropes to thaw it' : 'That pin is locked', true); return; }
+  pinTap(); buzz('tick'); G.combo = 0; G.held = new Set((G.knots || knotMap()).keys()); G.popped = new Set();
   G.drag = i; G.from = group(G.def, i).map(g => [g, { ...G.P[g] }]); G.ptr = { x, y }; G.strain = false; cv.setPointerCapture(e.pointerId);
 });
 function dragTo(pt) {
@@ -1095,7 +1192,8 @@ function dragTo(pt) {
 function knotMap() { const m = new Map(); crossings(G.P, G.E).forEach(([i, j]) => { const a = G.E[i], b = G.E[j]; m.set(i + ',' + j, interPt(G.P[a[0]], G.P[a[1]], G.P[b[0]], G.P[b[1]])); }); return m; }
 function liveKnots() {
   const now = knotMap(), was = G.knots || now; let freed = 0;
-  was.forEach((pt, key) => { if (now.has(key)) return; freed++; G.combo = (G.combo || 0) + 1; knotPop(pt, key, G.combo); });
+  // only knots that were there when the pin was picked up pop, and each one only once per drag
+  was.forEach((pt, key) => { if (now.has(key) || !G.held || !G.held.has(key) || G.popped.has(key)) return; G.popped.add(key); freed++; G.combo = (G.combo || 0) + 1; knotPop(pt, key, G.combo); });
   let tied = 0; now.forEach((pt, key) => { if (!was.has(key)) tied++; });
   if (tied && !freed) snag();
   G.knots = now;
@@ -1137,12 +1235,30 @@ cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', 
 
 function afterChange(byPlayer) {
   const before = G.cross; G.cross = crossings(G.P, G.E).length;
+  if (G.cross) worldRules();
   if (G.cross === 0) return win();
   if (G.tut) { if (byPlayer && G.cross < before) chime(); updateHud(); guide(); return; }
   if (byPlayer && G.cross < before) { if (!G.combo) chime(); say(G.combo >= 3 ? `${G.combo} knots in one go!` : ['Nice twist!', 'Loosening up', 'Ooh, tidy', 'Knot gone!'][G.moves % 4], true); }
   else say(knotsLeft());
   G.knots = knotMap();
   updateHud();
+}
+// Ice pins thaw once none of their ropes is knotted; mist lifts once no knot is left under it.
+function worldRules() {
+  const cr = crossings(G.P, G.E), bad = new Set(cr.flat());
+  if (G.def.ice) G.def.ice.forEach((f, k) => {
+    if (!f || !G.def.locked[k] || G.inc[k].some(ei => bad.has(ei))) return;
+    G.def.locked[k] = false; const q = toPx(G.P[k]);
+    for (let m = 0; m < 14; m++) { const a = Math.random() * 7, v = 80 + Math.random() * 200; particles.push({ x: q.x, y: q.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 80, life: 0.9, col: m % 2 ? '#bfe6ff' : '#ffffff' }); }
+    [1568, 2093, 2637].forEach((f2, j) => tone(f2, j * 0.05, 0.3, 'sine', 0.06)); buzz('pop'); say('The ice pin thawed!', true);
+  });
+  const pts = cr.map(([i, j]) => interPt(G.P[G.E[i][0]], G.P[G.E[i][1]], G.P[G.E[j][0]], G.P[G.E[j][1]]));
+  G.mist.forEach(f => {
+    if (f.gone || pts.some(p => mistIn(p, f))) return;
+    f.gone = performance.now(); const q = toPx(f);
+    for (let m = 0; m < 10; m++) { const a = Math.random() * 7, v = 40 + Math.random() * 90; particles.push({ x: q.x, y: q.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.8, col: 'rgba(255,255,255,0.9)' }); }
+    noiseHit(0, 0.35, 900, 0.7, 0.35); buzz('tick'); say('The mist lifts!', true);
+  });
 }
 function undo() {
   if (!G || G.solved || !G.undo.length) return;
@@ -1192,8 +1308,9 @@ function win() {
     if (unlocked) sub = `New rope style unlocked: ${unlocked.name}. Equip it in the Shop.`;
     else if (stars < 3) sub = `Finish in ${par} moves or fewer for three stars.`;
     else sub = 'A perfect untangle.';
-    if (key === LAST) sub = 'You untied the whole kingdom. You are a true Knot Wizard!';
-    else if (localOf(key) === PER) sub = `You cleared the ${WORLDS[worldOf(key)].name}! The ${WORLDS[worldOf(key) + 1].name} is open.`;
+    if (key === LAST) sub = 'You untied the whole kingdom! The Wizard\'s Tower is open: it never ends.';
+    else if (isBoss(key)) sub = `You beat ${G.def.boss}! The ${WORLDS[worldOf(key) + 1].name} is open.`;
+    if (isBoss(key) && !prev) { save.hints += 3; reward = 'Boss chest: +3 hints'; }
   } else {
     const k = todayKey(), D = save.daily;
     reward = '';
@@ -1213,11 +1330,11 @@ function win() {
     $('#wStars').innerHTML = [0, 1, 2].map(i => `<svg class="${i < stars ? 'on' : ''}" style="color:${i < stars ? 'var(--honey)' : 'rgba(255,255,255,0.15)'}"><use href="#i-star"/></svg>`).join('');
     $('#wMoves').textContent = m; $('#wPar').textContent = par; $('#wBest').textContent = key ? save.best[key] : m;
     $('#wSub').textContent = sub;
-    $('#wNext').hidden = !key || key >= LAST;
+    $('#wNext').hidden = !key;
     $('#wReward').hidden = !reward; $('#wReward').textContent = reward;
     $('#wShare').hidden = !!key;
     $('#wRate').hidden = !askRate(key, stars);
-    $('#wNext').textContent = key && localOf(key) === PER ? `On to the ${WORLDS[worldOf(key) + 1] ? WORLDS[worldOf(key) + 1].name : ''}` : 'Next level';
+    $('#wNext').textContent = key && isBoss(key) ? `On to the ${WORLDS[worldOf(key) + 1].name}` : key > LAST ? 'Next floor' : 'Next level';
     $('#win').hidden = false; $('#cast').classList.add('off');
     $('#wPic').hidden = !G.def.pic; if (G.def.pic) drawPicture($('#wPic'), G.def.pic);
     if (G.def.pic) $('#wSub').textContent = `The knot was hiding ${G.def.pic.name}!${G.newPic ? ' It\'s in your Spellbook now.' : ''} ${sub}`;
@@ -1324,6 +1441,9 @@ function drawFelt(c, time) {
     for (let y = 30, r = 0; y < H; y += 64, r++) for (let x = (r % 2) * 50 + 20; x < W + 40; x += 100) {
       const dx = Math.sin(time * 0.3 + r) * 6; c.beginPath(); c.arc(x + dx, y, 9, 0, 7); c.arc(x + dx + 11, y - 5, 11, 0, 7); c.arc(x + dx + 23, y, 9, 0, 7); c.fill();
     }
+  } else if (theme.art === 'snow') {   // slow falling snow
+    STARS.forEach(([x, y, ph, r]) => { const yy = ((y + time * (0.02 + r * 0.012)) % 1) * H, xx = x * W + Math.sin(time * 0.8 + ph) * 8; c.globalAlpha = 0.8; c.beginPath(); c.arc(xx, yy, r * 1.5, 0, 7); c.fill(); });
+    c.globalAlpha = 1;
   } else if (theme.art === 'stars') {
     STARS.forEach(([x, y, ph, r]) => { c.globalAlpha = 0.25 + 0.3 * Math.sin(time * 1.6 + ph); c.beginPath(); c.arc(x * W, y * H, r, 0, 7); c.fill(); });
     c.globalAlpha = 1;
@@ -1385,6 +1505,19 @@ function draw(time, dt) {
     c.fillStyle = '#e4566e'; c.beginPath(); c.arc(q.x, q.y, r, 0, 7); c.fill();
     c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath(); c.moveTo(q.x - r * 0.45, q.y - r * 0.45); c.lineTo(q.x + r * 0.45, q.y + r * 0.45); c.moveTo(q.x + r * 0.45, q.y - r * 0.45); c.lineTo(q.x - r * 0.45, q.y + r * 0.45); c.stroke();
   });
+  // mist: soft clouds over some of the knots, which fade away once nothing under them is knotted
+  G.mist.forEach((f, k) => {
+    const fade = f.gone ? clamp(1 - (performance.now() - f.gone) / 700, 0, 1) : 1; if (!fade) return;
+    const q = toPx(f), R = f.r * Math.min(W - 2 * pad, (H - 2 * pad) / BOARD_ASPECT) * (1 + (1 - fade) * 0.5);
+    c.globalAlpha = fade;
+    for (let m = 0; m < 7; m++) {
+      const a = m / 7 * Math.PI * 2 + time * 0.15 + k, rr = m ? R * 0.55 : 0, x = q.x + Math.cos(a) * rr, y = q.y + Math.sin(a) * rr * 0.8, s = R * (m ? 0.62 : 0.8);
+      const g = c.createRadialGradient(x - s * 0.25, y - s * 0.3, s * 0.1, x, y, s); g.addColorStop(0, '#f4f8fc'); g.addColorStop(0.55, '#b9cadb'); g.addColorStop(0.9, 'rgba(150,172,196,0.95)'); g.addColorStop(1, 'rgba(150,172,196,0)');
+      c.fillStyle = g; c.beginPath(); c.arc(x, y, s, 0, 7); c.fill();
+    }
+    c.fillStyle = 'rgba(70,95,125,0.75)'; c.font = `800 ${Math.round(R * 0.42)}px Sniglet, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('?', q.x, q.y + 2); c.textBaseline = 'alphabetic';
+    c.globalAlpha = 1;
+  });
   // hint
   if (G.hint) {
     const h = G.hint, tp = toPx(h), from = P[h.k], pulse = 0.5 + 0.5 * Math.sin(time * 6);
@@ -1405,17 +1538,22 @@ function draw(time, dt) {
     let q = q0;
     if (G.shake && G.shake.i === i) { const s = (performance.now() - G.shake.t) / 1000; if (s < 0.35) q = { x: q0.x + Math.sin(s * 70) * 4 * (1 - s / 0.35), y: q0.y }; }
     const drag = i === G.drag || (G.drag >= 0 && def.link && def.link[G.drag] === i), r = pinR * (drag ? 1.25 : 1);
-    const isBad = G.inc[i].some(ei => bad.has(ei)), locked = def.locked && def.locked[i];
+    const isBad = G.inc[i].some(ei => bad.has(ei)), locked = def.locked && def.locked[i], icy = locked && def.ice && def.ice[i];
     c.fillStyle = theme.dark ? 'rgba(0,0,0,0.4)' : 'rgba(30,50,30,0.22)'; c.beginPath(); c.ellipse(q.x + 2, q.y + (drag ? 7 : 4), r, r * 0.8, 0, 0, 7); c.fill();
     if (G.hint && G.hint.k === i) { c.fillStyle = `rgba(106,79,196,${0.25 + 0.2 * Math.sin(time * 6)})`; c.beginPath(); c.arc(q.x, q.y, r * 1.9, 0, 7); c.fill(); }
     const pi = pairs.findIndex(p => p.includes(i));
     if (pi >= 0) { c.strokeStyle = PAIR[pi % 3]; c.lineWidth = 4; c.beginPath(); c.arc(q.x, q.y, r + 4.5, 0, 7); c.stroke(); }
     const g = c.createRadialGradient(q.x - r * 0.35, q.y - r * 0.4, r * 0.1, q.x, q.y, r);
-    if (locked) { g.addColorStop(0, '#eef0f4'); g.addColorStop(0.55, '#8d93a3'); g.addColorStop(1, '#474c5c'); }
+    if (icy) { g.addColorStop(0, '#ffffff'); g.addColorStop(0.5, '#a9dcfb'); g.addColorStop(1, '#4b8fc2'); }
+    else if (locked) { g.addColorStop(0, '#eef0f4'); g.addColorStop(0.55, '#8d93a3'); g.addColorStop(1, '#474c5c'); }
     else { g.addColorStop(0, '#f6d7a4'); g.addColorStop(0.55, '#c08347'); g.addColorStop(1, '#7c4a22'); }
     c.fillStyle = g; c.beginPath(); c.arc(q.x, q.y, r, 0, 7); c.fill();
-    c.lineWidth = 2.5; c.strokeStyle = glow ? '#f5b83d' : isBad ? '#e4566e' : locked ? '#2d3140' : '#5e3818'; c.stroke();
-    if (locked) {   // a little padlock
+    c.lineWidth = 2.5; c.strokeStyle = glow ? '#f5b83d' : isBad ? '#e4566e' : icy ? '#2f6f9f' : locked ? '#2d3140' : '#5e3818'; c.stroke();
+    if (icy) {   // a frost star
+      c.strokeStyle = '#ffffff'; c.lineWidth = 1.8; c.beginPath();
+      for (let k = 0; k < 3; k++) { const a = k * Math.PI / 3 + 0.3; c.moveTo(q.x - Math.cos(a) * r * 0.55, q.y - Math.sin(a) * r * 0.55); c.lineTo(q.x + Math.cos(a) * r * 0.55, q.y + Math.sin(a) * r * 0.55); }
+      c.stroke();
+    } else if (locked) {   // a little padlock
       c.fillStyle = '#2d3140'; c.strokeStyle = '#2d3140'; c.lineWidth = r * 0.14;
       c.beginPath(); c.arc(q.x, q.y - r * 0.12, r * 0.24, Math.PI, 0); c.stroke();
       c.fillRect(q.x - r * 0.36, q.y - r * 0.12, r * 0.72, r * 0.5);
@@ -1597,25 +1735,27 @@ function testAd(kind, title) {
 let menuWorld = -1;
 const isOpen = i => i === 1 || (save.stars[i - 1] || 0) > 0;
 const worldStars = w => { let s = 0; for (let i = w * PER + 1; i <= (w + 1) * PER; i++) s += save.stars[i] || 0; return s; };
+const towerTop = () => { let f = 0; while (save.stars[LAST + f + 1]) f++; return f; };   // floors climbed
 function renderMenu() {
   if (menuWorld < 0) menuWorld = worldOf(nextLevel());
   applyTheme(menuWorld); if (ac) music.want(menuWorld);
   $('#mStars').textContent = totalStars(); $('#mStarsMax').textContent = LAST * 3;
   $('#mHints').textContent = save.hints;
   $('#worlds').innerHTML = WORLDS.map((wd, w) => { const open = isOpen(w * PER + 1);
-    return `<button class="world" data-w="${w}" ${open ? '' : 'disabled'} aria-pressed="${w === menuWorld}">${wd.name}<small>${open ? `<span class="wst"><svg><use href="#i-star"/></svg>${worldStars(w)}/${PER * 3}</span>` : 'Locked · ' + wd.sub}</small></button>`; }).join('');
+    return `<button class="world" data-w="${w}" ${open ? '' : 'disabled'} aria-pressed="${w === menuWorld}">${wd.name}<small>${open ? `<span class="wst"><svg><use href="#i-star"/></svg>${w === TOWER ? `Floor ${towerTop()}` : `${worldStars(w)}/${PER * 3}`}</span>` : 'Locked · ' + wd.sub}</small></button>`; }).join('');
   const next = nextLevel();
   let h = '';
-  for (let li = 1; li <= PER; li++) {
+  const f0 = menuWorld === TOWER ? Math.max(0, towerTop() - 14) : 0;   // the Tower shows 30 floors around the highest one climbed
+  for (let li = f0 + 1; li <= f0 + PER; li++) {
     const i = menuWorld * PER + li, st = save.stars[i] || 0, open = isOpen(i);
     const stars = [0, 1, 2].map(k => `<svg style="color:${k < st ? 'var(--honey)' : 'rgba(255,255,255,0.18)'}"><use href="#i-star"/></svg>`).join('');
-    h += open ? `<button class="lv ${st ? 'done' : ''} ${i === next ? 'next' : ''} ${PIC_LEVELS.includes(i) ? 'pic' : ''}" data-l="${i}" aria-label="${WORLDS[menuWorld].name} level ${li}, ${st} stars">${li}<span class="st">${stars}</span></button>`
+    h += open ? `<button class="lv ${st ? 'done' : ''} ${i === next ? 'next' : ''} ${PIC_LEVELS.includes(i) ? 'pic' : ''} ${isBoss(i) ? 'boss' : ''}" data-l="${i}" aria-label="${WORLDS[menuWorld].name} level ${li}, ${st} stars">${li}<span class="st">${stars}</span></button>`
               : `<button class="lv" disabled aria-label="${WORLDS[menuWorld].name} level ${li}, locked"><svg class="lock"><use href="#i-lock"/></svg></button>`;
   }
   $('#grid').innerHTML = h;
   $('#gridLabel').textContent = `${WORLDS[menuWorld].name} · ${WORLDS[menuWorld].sub}`;
   renderDaily();
-    $('#mPlay').textContent = totalStars() ? `Play ${WORLDS[worldOf(next)].name} ${localOf(next)}` : 'Play';
+    $('#mPlay').textContent = totalStars() ? (next > LAST ? `Play Tower floor ${localOf(next)}` : `Play ${WORLDS[worldOf(next)].name} ${localOf(next)}`) : 'Play';
 }
 function renderDaily() {
   const k = todayKey(), D = save.daily, done = D.last === k, tw = dailyTwist();
@@ -1638,7 +1778,7 @@ function renderDaily() {
   else $('#dNext').textContent = 'Solve today: +1 hint';
 }
 setInterval(() => { if (!$('#menu').hidden) renderDaily(); }, 30000);
-function nextLevel() { for (let i = 1; i <= LAST; i++) if (!save.stars[i] && isOpen(i)) return i; return LAST; }
+function nextLevel() { for (let i = 1; ; i++) if (!save.stars[i] && isOpen(i)) return i; }   // the first level without stars is always open
 $('#worlds').addEventListener('click', e => { const b = e.target.closest('[data-w]'); if (b && !b.disabled) { menuWorld = +b.dataset.w; renderMenu(); } });
 $('#grid').addEventListener('click', e => { const b = e.target.closest('[data-l]'); if (b) startPuzzle('level', +b.dataset.l); });
 $('#mPlay').onclick = () => startPuzzle('level', nextLevel());
@@ -1736,11 +1876,12 @@ const CapApp = PLATFORM === 'android' && window.Capacitor && Capacitor.Plugins &
 function onBack() {
   if (!$('#ad').hidden) return;                       // a test ad finishes or is skipped with its own button
   if (!$('#quit').hidden) { $('#quit').hidden = true; return; }
-  for (const [box, btn] of [['settings', 'setClose'], ['book', 'bookClose'], ['shop', 'shopClose'], ['win', 'wMenu']])
+  for (const [box, btn] of [['rule', 'ruleGo'], ['settings', 'setClose'], ['book', 'bookClose'], ['shop', 'shopClose'], ['win', 'wMenu']])
     if (!$('#' + box).hidden) { $('#' + btn).click(); return; }
   if (!$('#game').hidden) { toMenu(); return; }
   $('#quit').hidden = false;
 }
+$('#ruleGo').onclick = () => { $('#rule').hidden = true; };
 $('#quitStay').onclick = () => { $('#quit').hidden = true; };
 $('#quitGo').onclick = () => { $('#quit').hidden = true; if (CapApp) CapApp.exitApp(); };
 if (CapApp) CapApp.addListener('backButton', onBack);
