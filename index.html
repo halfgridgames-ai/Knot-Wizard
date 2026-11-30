@@ -1699,7 +1699,7 @@ const findProduct = id => PRODUCTS.find(p => p.id === id);
 const STORE_IDS = PLATFORM === 'ios' ? { remove_ads: 'kw_remove_ads', starter_pack: 'kw_starter_pack' } : {};
 const storeId = id => STORE_IDS[id] || id;
 const gameId = sid => Object.keys(STORE_IDS).find(k => STORE_IDS[k] === sid) || sid;
-const INTERSTITIAL = { everyLevels: 3, minGap: 90, fromLevel: 15 };
+const INTERSTITIAL = { everyLevels: 3, minGap: 90, fromLevel: 6 };
 const money = {
   native: !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform()),
   granted: save.tx || [],   // transaction ids already paid out, so nothing is granted twice
