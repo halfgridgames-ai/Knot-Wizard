@@ -1924,7 +1924,7 @@ function renderShop(msg) {
 $('#skins').addEventListener('click', e => { const b = e.target.closest('[data-eq]'); if (b && !b.disabled) { save.skin = b.dataset.eq; persist(); renderShop(); } });
 // Spellbook: every picture the player has revealed, and where to find the rest
 function renderBook() {
-  const found = new Set(save.book); PIC_LEVELS.forEach(i => { if (save.stars[i]) found.add(picOf(i).id); });
+  const found = new Set(save.book);   // picture levels moved in 1.2, so only pictures actually revealed count
   $('#bookSub').textContent = `${found.size} of ${PICTURES.length} pictures found`;
   $('#bookGrid').innerHTML = PICTURES.map(p => {
     const lv = PIC_LEVELS.find(i => picOf(i) === p), where = lv ? `${WORLDS[worldOf(lv)].name} ${localOf(lv)}` : 'Daily Knot';
