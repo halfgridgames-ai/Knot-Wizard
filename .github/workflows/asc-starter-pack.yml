@@ -1,4 +1,4 @@
-name: ASC starter pack
+name: ASC Knot Wizard
 on:
   push:
     branches: [asc-starter-pack]
@@ -8,7 +8,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: pip install pyjwt cryptography requests
-      - run: python .github/asc/starter_pack.py
+      - run: python .github/asc/submit_120.py
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
