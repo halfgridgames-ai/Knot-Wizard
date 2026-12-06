@@ -1504,7 +1504,8 @@ async function remindTomorrow() {
     await LN.schedule({ notifications: [{ id: 1, title: 'Your Daily Knot is ready', body: `A new mystery picture is waiting. Keep your ${save.daily.streak}-day streak going!`, schedule: { at }, isExactNotification: false }] });   // inexact: an exact alarm would open Android's 'Alarms and reminders' screen
   } catch (e) {}
 }
-$('#wMenu').onclick = () => { $('#win').hidden = true; toMenu(); };
+// leaving for the level list after a win is a break too, so it counts towards the next ad like Next and Replay
+$('#wMenu').onclick = () => { $('#win').hidden = true; maybeInterstitial(() => toMenu()); };
 function toMenu() { hideCast(); if (G && G.kind === 'level') menuWorld = G.w; G = null; renderMenu(); show('menu'); }
 
 /* ---------- drawing ---------- */
@@ -1699,7 +1700,8 @@ const findProduct = id => PRODUCTS.find(p => p.id === id);
 const STORE_IDS = PLATFORM === 'ios' ? { remove_ads: 'kw_remove_ads', starter_pack: 'kw_starter_pack' } : {};
 const storeId = id => STORE_IDS[id] || id;
 const gameId = sid => Object.keys(STORE_IDS).find(k => STORE_IDS[k] === sid) || sid;
-const INTERSTITIAL = { everyLevels: 3, minGap: 90, fromLevel: 6 };
+// fromLevel is a 0-based level index: wins from level 4 on count, so the first ad comes after level 6, then every 3 levels
+const INTERSTITIAL = { everyLevels: 3, minGap: 90, fromLevel: 3 };
 const money = {
   native: !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform()),
   granted: save.tx || [],   // transaction ids already paid out, so nothing is granted twice
@@ -1719,7 +1721,12 @@ const money = {
     try { await this.initBilling(); } catch (e) { this.billing = null; }
   },
   prepRewarded() { this.adMob && this.adMob.prepareRewardVideoAd({ adId: AD_UNITS.rewarded, isTesting: AD_TESTING }).catch(() => {}); },
-  prepInterstitial() { this.adMob && this.adMob.prepareInterstitial({ adId: AD_UNITS.interstitial, isTesting: AD_TESTING }).catch(() => {}); },
+  // if loading fails (no ad to hand, weak signal), try again a little later so the next break still has an ad
+  prepInterstitial(tries = 0) {
+    if (!this.adMob || save.noAds) return;
+    this.adMob.prepareInterstitial({ adId: AD_UNITS.interstitial, isTesting: AD_TESTING })
+      .catch(() => { if (tries < 3) setTimeout(() => this.prepInterstitial(tries + 1), 60000 * (tries + 1)); });
+  },
   // the plugin only resolves showRewardVideoAd when the reward is earned, so listen for the close as well
   nativeRewarded() {
     return new Promise(async res => {
@@ -1919,7 +1926,7 @@ $('#grid').addEventListener('keydown', e => { const b = e.target.closest('[data-
 $('#mPlay').onclick = () => startPuzzle('level', nextLevel());
 $('#dailyGo').onclick = () => startPuzzle('daily', 0);
 // Settings: sound, rating, ad choices and the legal pages (links open in the phone's browser or Play Store)
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 const SITE = 'https://halfgridgames-ai.github.io/Knot-Wizard/';
 // iPhone: rating opens the App Store once APP_STORE_ID is filled in (after Apple approves the app); until then it is hidden there
 const APP_STORE_ID = '6829033479';
